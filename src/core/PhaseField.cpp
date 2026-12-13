@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <stdexcept>
+#include <string>
 
 namespace pfs {
 
@@ -48,17 +49,29 @@ constexpr double kAxisEpsilon = 1e-12;
 } // namespace
 
 CirculatingPhaseField::CirculatingPhaseField(CirculatingFieldParams params) : params_(params) {
-    if (!(params_.coreRadius > 0.0)) {
-        throw std::invalid_argument("CirculatingPhaseField: coreRadius deve ser > 0");
+    const auto fail = [](const char* msg) {
+        throw std::invalid_argument(std::string("CirculatingPhaseField: ") + msg);
+    };
+    // Escalas e normalizacoes: dividem ou multiplicam todas as grandezas.
+    const struct { double value; const char* name; } positive[] = {
+        {params_.coreRadius, "coreRadius deve ser finito e > 0"},
+        {params_.axialLength, "axialLength deve ser finito e > 0"},
+        {params_.amplitude, "amplitude deve ser finita e > 0"},
+        {params_.hbarOverMass, "hbarOverMass deve ser finito e > 0"},
+        {params_.regularizationFraction, "regularizationFraction deve ser finita e > 0"},
+    };
+    for (const auto& p : positive) {
+        if (!(std::isfinite(p.value) && p.value > 0.0)) fail(p.name);
     }
-    if (!(params_.axialLength > 0.0)) {
-        throw std::invalid_argument("CirculatingPhaseField: axialLength deve ser > 0");
+    // Entram na fase e no gradiente: NaN/inf aqui tornaria toda velocidade NaN.
+    if (!std::isfinite(params_.axialWavenumber) || !std::isfinite(params_.waveAmplitude)
+        || !std::isfinite(params_.radialWavenumber) || !std::isfinite(params_.angularFrequency)) {
+        fail("axialWavenumber, waveAmplitude, radialWavenumber e angularFrequency devem ser finitos");
     }
-    if (!(params_.amplitude > 0.0)) {
-        throw std::invalid_argument("CirculatingPhaseField: amplitude deve ser > 0");
-    }
-    if (!(params_.regularizationFraction > 0.0)) {
-        throw std::invalid_argument("CirculatingPhaseField: regularizationFraction deve ser > 0");
+    // Com m = 0 a densidade no eixo e > 0, mas o termo eps*sin(n*theta) deixa a fase
+    // indefinida ali: |grad phi| ~ eps*n/rho diverge onde ha materia (|v| ~ 1e5 medido).
+    if (params_.winding == 0 && params_.azimuthalMode != 0 && params_.waveAmplitude != 0.0) {
+        fail("com winding = 0, azimuthalMode deve ser 0 (fase singular no eixo com |Psi|^2 > 0)");
     }
 }
 

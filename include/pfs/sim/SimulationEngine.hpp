@@ -35,6 +35,7 @@ struct SimulationStats {
     double maxSpeed{0.0};
     double meanDensity{0.0};
     std::size_t respawns{0};
+    std::size_t nonFiniteResets{0};   ///< reinicios causados por posicao NaN/inf apos a integracao
 };
 
 /// Gerencia particulas, tempo e passos numericos; exporta CSV.
@@ -80,6 +81,7 @@ private:
     double time_{0.0};
     std::size_t stepCount_{0};
     std::size_t respawnCount_{0};
+    std::size_t nonFiniteCount_{0};
 };
 
 } // namespace pfs

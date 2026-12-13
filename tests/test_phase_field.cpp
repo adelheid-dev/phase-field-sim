@@ -65,6 +65,50 @@ void testCurrentAndVelocity() {
     assert(f.velocity(Vec3{1e-9, 0.0, 0.0}, 0.0).isFinite());
 }
 
+// Vortice puro (kz = 0, eps = 0): J = n(rho,z) * (m/rho) theta_hat tem divergencia nula
+// (dn/dtheta = 0 e laplaciano de m*theta = 0). Confere current() e phaseGradient() juntos.
+void testPureVortexCurrentIsDivergenceFree() {
+    pfs::CirculatingFieldParams p;
+    p.axialWavenumber = 0.0;
+    p.waveAmplitude = 0.0;
+    const pfs::CirculatingPhaseField f(p);
+    const double h = 1e-4;
+    const Vec3 points[] = {{1.0, 0.0, 0.5}, {0.7, 0.6, -0.4}, {-1.3, -0.2, 0.1}};
+    for (const Vec3& r : points) {
+        auto J = [&](const Vec3& q) { return f.current(q, 0.3); };
+        const double div = (J(r + h * Vec3::unitX()).x - J(r - h * Vec3::unitX()).x
+                          + J(r + h * Vec3::unitY()).y - J(r - h * Vec3::unitY()).y
+                          + J(r + h * Vec3::unitZ()).z - J(r - h * Vec3::unitZ()).z) / (2.0 * h);
+        assert(std::abs(div) < 1e-6);
+    }
+}
+
+// Convergencia no campo real do simulador (nao so na rotacao rigida de test_integrator):
+// trajetoria de T = 2 a partir de (1, 0, 0.2), referencia RK4 com dt = 1e-4.
+void testRK4ConvergenceOnCirculatingField() {
+    const pfs::CirculatingPhaseField f;
+    const pfs::RK4Integrator rk4;
+    const pfs::EulerIntegrator euler;
+    const Vec3 x0{1.0, 0.0, 0.2};
+    const double T = 2.0;
+    auto integrate = [&](const pfs::Integrator& in, int n) {
+        Vec3 x = x0;
+        const double dt = T / n;
+        for (int k = 0; k < n; ++k) x = in.step(f, x, k * dt, dt);
+        return x;
+    };
+    const Vec3 ref = integrate(rk4, 20000);
+    const double e100 = pfs::distance(integrate(rk4, 100), ref);
+    const double e200 = pfs::distance(integrate(rk4, 200), ref);
+    const double order = std::log2(e100 / e200);
+    assert(order > 3.8 && order < 4.2);
+    assert(e200 < 1e-6);                                       // dt = 0.01 (padrao do simulador)
+    const double eEuler = pfs::distance(integrate(euler, 200), ref);
+    assert(eEuler > 1e4 * e200);                               // Euler no mesmo dt: ordens de grandeza pior
+    std::cout << "  campo real, dt=0.01: erro RK4=" << e200 << " (ordem " << order
+              << "), erro Euler=" << eEuler << '\n';
+}
+
 void testEngineSmoke() {
     pfs::SimulationConfig cfg;
     cfg.numParticles = 32;
@@ -94,6 +138,8 @@ int main() {
     testDensityAndPeak();
     testGradientMatchesFiniteDifference();
     testCurrentAndVelocity();
+    testPureVortexCurrentIsDivergenceFree();
+    testRK4ConvergenceOnCirculatingField();
     testEngineSmoke();
     std::cout << "test_phase_field: OK\n";
     return 0;

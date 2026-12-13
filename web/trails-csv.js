@@ -14,6 +14,27 @@ export const TRAILS_COLUMNS = Object.freeze([
   'particle_id', 'generation', 'point', 't', 'x', 'y', 'z', 'density',
 ]);
 
+// Gramatica estrita: Number('') === 0 e Number('0x10') === 16, entao Number() sozinho
+// aceitaria campos vazios ou hexadecimais em silencio. O C++ (iostream) so escreve
+// inteiros decimais e reais em notacao fixa/cientifica.
+const INT_RE = /^\d+$/;
+const REAL_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function intField(raw, name, line) {
+  const v = raw.trim();
+  if (!INT_RE.test(v)) throw new TrailsCsvError(`${name} deve ser inteiro nao negativo (recebido "${raw}")`, line);
+  const n = Number(v);
+  if (!Number.isSafeInteger(n)) throw new TrailsCsvError(`${name} fora do intervalo (recebido "${raw}")`, line);
+  return n;
+}
+
+function realField(raw, name, line) {
+  const v = raw.trim();
+  const x = REAL_RE.test(v) ? Number(v) : NaN;
+  if (!Number.isFinite(x)) throw new TrailsCsvError(`${name} deve ser um numero real finito (recebido "${raw}")`, line);
+  return x;
+}
+
 export class TrailsCsvError extends Error {
   constructor(message, line = null) {
     super(line === null ? message : `linha ${line}: ${message}`);
@@ -71,19 +92,16 @@ export function parseTrailsCsv(text) {
     if (f.length !== TRAILS_COLUMNS.length) {
       throw new TrailsCsvError(`esperadas ${TRAILS_COLUMNS.length} colunas, encontradas ${f.length}`, lineNo);
     }
-    const id = Number(f[0]);
-    const gen = Number(f[1]);
-    const point = Number(f[2]);
-    const t = Number(f[3]);
-    const x = Number(f[4]);
-    const y = Number(f[5]);
-    const z = Number(f[6]);
-    const dens = Number(f[7]);
-    if (!Number.isInteger(id) || id < 0 || !Number.isInteger(gen) || !Number.isInteger(point) || point < 0) {
-      throw new TrailsCsvError('particle_id/generation/point devem ser inteiros nao negativos', lineNo);
-    }
-    if (![t, x, y, z, dens].every(Number.isFinite)) {
-      throw new TrailsCsvError('valor numerico invalido', lineNo);
+    const id = intField(f[0], 'particle_id', lineNo);
+    const gen = intField(f[1], 'generation', lineNo);
+    const point = intField(f[2], 'point', lineNo);
+    const t = realField(f[3], 't', lineNo);
+    const x = realField(f[4], 'x', lineNo);
+    const y = realField(f[5], 'y', lineNo);
+    const z = realField(f[6], 'z', lineNo);
+    const dens = realField(f[7], 'density', lineNo);
+    if (dens < 0) {
+      throw new TrailsCsvError(`density = |Psi|^2 nao pode ser negativa (recebido ${f[7]})`, lineNo);
     }
     let acc = byId.get(id);
     if (!acc) {

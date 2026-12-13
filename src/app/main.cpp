@@ -2,7 +2,10 @@
 #include "pfs/core/PhaseField.hpp"
 #include "pfs/sim/SimulationEngine.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -47,16 +50,19 @@ void printUsage(std::string_view exe) {
         << "  -h, --help           mostra esta ajuda\n";
 }
 
+/// Inteiro nao negativo, so digitos decimais. std::stoull sozinho aceita espacos e
+/// sinal: " -1" virava 18446744073709551615 (volta do unsigned).
 std::size_t parseSize(std::string_view flag, const std::string& v) {
+    const auto invalid = [&] {
+        return std::invalid_argument("Valor inteiro invalido para " + std::string(flag) + ": '" + v + "'");
+    };
+    if (v.empty() || !std::all_of(v.begin(), v.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) {
+        throw invalid();
+    }
     try {
-        std::size_t pos = 0;
-        const unsigned long long n = std::stoull(v, &pos);
-        if (pos != v.size() || v.front() == '-') {
-            throw std::invalid_argument("");
-        }
-        return static_cast<std::size_t>(n);
-    } catch (const std::exception&) {
-        throw std::invalid_argument("Valor inteiro invalido para " + std::string(flag) + ": '" + v + "'");
+        return static_cast<std::size_t>(std::stoull(v));
+    } catch (const std::out_of_range&) {
+        throw invalid();
     }
 }
 
@@ -64,7 +70,8 @@ double parseDouble(std::string_view flag, const std::string& v) {
     try {
         std::size_t pos = 0;
         const double x = std::stod(v, &pos);
-        if (pos != v.size()) {
+        // std::stod aceita "inf" e "nan"; nenhum parametro do simulador admite isso.
+        if (pos != v.size() || !std::isfinite(x)) {
             throw std::invalid_argument("");
         }
         return x;
@@ -190,6 +197,10 @@ int main(int argc, char** argv) {
                   << "  |v| medio = " << stats.meanSpeed << ", |v| max = " << stats.maxSpeed
                   << ", reinicios = " << stats.respawns << '\n'
                   << "Trilhas exportadas para: " << opt.out << '\n';
+        if (stats.nonFiniteResets > 0) {
+            std::cerr << "Aviso: " << stats.nonFiniteResets
+                      << " reinicios por posicao NaN/inf (integracao instavel; reduza --dt)\n";
+        }
         if (!opt.snapshots.empty()) {
             std::cout << "Snapshots exportados para: " << opt.snapshots << '\n';
         }

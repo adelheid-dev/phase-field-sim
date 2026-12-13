@@ -1,0 +1,139 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  
+  # Linux: GCC + Ninja, -Werror, todos os testes do CTest (unit, cli, web, e2e)
+ 
+  linux:
+    name: Linux (GCC + Ninja)
+    runs-on: ubuntu-latest
+    env:
+      PFS_PRESET: ninja-release
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Dependencias
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Lint dos scripts
+        run: |
+          shellcheck -x run.sh scripts/build.sh scripts/common.sh
+          python3 -m py_compile scripts/serve.py scripts/plot_trails.py
+
+      - name: Configurar (-Werror)
+        run: cmake --preset ninja-release -DPFS_WARNINGS_AS_ERRORS=ON
+
+      - name: Compilar
+        run: cmake --build --preset ninja-release --parallel
+
+      - name: Testes (CTest)
+        run: ctest --preset ninja-release
+
+      - name: Fluxo completo do run.sh (sem servidor)
+        run: PFS_SKIP_BUILD=1 PFS_NO_SERVER=1 bash run.sh --particles 300 --steps 400
+
+  # Linux: AddressSanitizer + UndefinedBehaviorSanitizer em toda a suite
+  
+  sanitizers:
+    name: Linux (ASan + UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Dependencias
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Configurar com sanitizers
+        run: >
+          cmake -S . -B build_san -G Ninja -DCMAKE_BUILD_TYPE=Debug -DPFS_STATIC_RUNTIME=OFF
+          "-DCMAKE_CXX_FLAGS=-fsanitize=address,undefined -fno-sanitize-recover=all -D_GLIBCXX_ASSERTIONS"
+
+      - name: Compilar
+        run: cmake --build build_san --parallel
+
+      - name: Testes (CTest)
+        run: ctest --test-dir build_san --output-on-failure --no-tests=error
+
+  
+  # Windows: o ambiente real do projeto (MSYS2 UCRT64)
+  
+  windows:
+    name: Windows (MSYS2 UCRT64)
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-make
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-nodejs
+
+      - name: Preset mingw-release (-Werror) + CTest
+        run: |
+          cmake --preset mingw-release -DPFS_WARNINGS_AS_ERRORS=ON
+          cmake --build --preset mingw-release --parallel
+          ctest --preset mingw-release
+
+      - name: Preset ninja-release + CTest
+        run: |
+          cmake --preset ninja-release -DPFS_WARNINGS_AS_ERRORS=ON
+          cmake --build --preset ninja-release --parallel
+          ctest --preset ninja-release
+
+      - name: Fluxo completo do run.sh (sem servidor)
+        run: PFS_SKIP_BUILD=1 PFS_NO_SERVER=1 bash run.sh --particles 300 --steps 400
+
+      - name: Executavel portatil (fora do MSYS2, sem DLLs)
+        shell: pwsh
+        run: |
+          .\build_mingw\bin\phase_field_sim.exe --particles 50 --steps 50 --out portable.csv
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path portable.csv)) { throw "o .exe nao rodou fora do MSYS2" }
+
+      - name: Servidor local entrega .js com MIME correto
+        run: |
+          python scripts/serve.py --port 8765 --no-browser &
+          SERVER_PID=$!
+          for _ in $(seq 1 30); do
+            python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/__pfs__', timeout=1)" 2>/dev/null && break
+            sleep 0.5
+          done
+          python - <<'EOF'
+          import urllib.request
+          for path, mime in [("web/", "text/html"), ("web/trails-csv.js", "text/javascript"), ("trails.csv", "text/csv")]:
+              with urllib.request.urlopen(f"http://127.0.0.1:8765/{path}", timeout=5) as r:
+                  ctype = r.headers.get("Content-Type", "")
+                  assert ctype.startswith(mime), f"{path}: {ctype}"
+                  print(f"ok {path}: {ctype}")
+          EOF
+          kill "$SERVER_PID"

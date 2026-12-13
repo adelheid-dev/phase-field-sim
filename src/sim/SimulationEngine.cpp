@@ -4,6 +4,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -23,6 +24,25 @@ std::ofstream openCsv(const std::filesystem::path& path) {
     }
     out << std::setprecision(8);
     return out;
+}
+
+// Escreve um tempo com 15 digitos significativos (digits10 de double). Com a precisao
+// geral do CSV (8 digitos), t = n*dt colidiria para n*dt >= 1e6 com dt = 0.01 e o
+// parser web (web/trails-csv.js) rejeitaria o arquivo por tempo nao crescente.
+struct TimeValue {
+    double t;
+};
+std::ostream& operator<<(std::ostream& os, TimeValue v) {
+    const auto old = os.precision(std::numeric_limits<double>::digits10);
+    os << v.t;
+    os.precision(old);
+    return os;
+}
+
+void requirePositiveFinite(double value, const char* name) {
+    if (!(std::isfinite(value) && value > 0.0)) {
+        throw std::invalid_argument(std::string("SimulationEngine: ") + name + " deve ser finito e > 0");
+    }
 }
 
 void ensureWritten(const std::ofstream& out, const std::filesystem::path& path) {
@@ -49,21 +69,38 @@ SimulationEngine::SimulationEngine(std::unique_ptr<PhaseField> field,
     if (config_.numParticles == 0) {
         throw std::invalid_argument("SimulationEngine: numParticles deve ser > 0");
     }
-    if (!(config_.dt > 0.0)) {
-        throw std::invalid_argument("SimulationEngine: dt deve ser > 0");
-    }
+    // dt infinito passava no teste "> 0" e gerava t = inf no CSV.
+    requirePositiveFinite(config_.dt, "dt");
     if (config_.trailLength < 2) {
         throw std::invalid_argument("SimulationEngine: trailLength deve ser >= 2");
     }
     if (config_.recordEvery == 0) {
         throw std::invalid_argument("SimulationEngine: recordEvery deve ser >= 1");
     }
-    if (!(config_.minLifetime > 0.0) || config_.maxLifetime < config_.minLifetime) {
-        throw std::invalid_argument("SimulationEngine: tempos de vida invalidos");
+    // std::uniform_real_distribution(a, b) exige a <= b e b - a finito; NaN ou inf
+    // aqui e comportamento indefinido (a libstdc++ com asserts aborta).
+    requirePositiveFinite(config_.minLifetime, "minLifetime");
+    requirePositiveFinite(config_.maxLifetime, "maxLifetime");
+    if (config_.maxLifetime < config_.minLifetime) {
+        throw std::invalid_argument("SimulationEngine: maxLifetime deve ser >= minLifetime");
     }
-    if (!(config_.spawnRadius > 0.0) || !(config_.spawnHalfHeight > 0.0)) {
-        throw std::invalid_argument("SimulationEngine: regiao de spawn invalida");
+    requirePositiveFinite(config_.spawnRadius, "spawnRadius");
+    requirePositiveFinite(config_.spawnHalfHeight, "spawnHalfHeight");
+    // Limites <= 0 faziam toda particula reiniciar a cada passo; NaN desligava o teste.
+    requirePositiveFinite(config_.boundsRadius, "boundsRadius");
+    requirePositiveFinite(config_.boundsHalfHeight, "boundsHalfHeight");
+    // Condicao inicial consistente: a regiao de nascimento deve caber nos limites, senao
+    // as particulas nascidas fora sao recicladas no 1o passo e a amostragem ~ |Psi|^2 e distorcida.
+    if (config_.boundsRadius < config_.spawnRadius || config_.boundsHalfHeight < config_.spawnHalfHeight) {
+        throw std::invalid_argument("SimulationEngine: a regiao de spawn deve estar contida nos limites (bounds)");
     }
+    // densidade <= pico sempre; fracao >= 1 reiniciaria todas as particulas a cada passo.
+    if (!(std::isfinite(config_.minDensityFraction) && config_.minDensityFraction >= 0.0
+          && config_.minDensityFraction < 1.0)) {
+        throw std::invalid_argument("SimulationEngine: minDensityFraction deve estar em [0, 1)");
+    }
+    // A amostragem por rejeicao compara com o pico; vale para qualquer PhaseField, nao so o circulante.
+    requirePositiveFinite(field_->peakDensity(), "peakDensity() do campo");
 
     particles_.reserve(config_.numParticles);
     for (std::size_t i = 0; i < config_.numParticles; ++i) {
@@ -134,6 +171,7 @@ void SimulationEngine::step() {
     for (auto& p : particles_) {
         const Vec3 next = integrator_->step(*field_, p.position(), t, dt);
         if (!next.isFinite()) {
+            ++nonFiniteCount_;   // contado e exposto em statistics(): nao esconder instabilidade
             respawn(p, false);
             continue;
         }
@@ -158,6 +196,7 @@ void SimulationEngine::run(std::size_t steps, const std::function<void(std::size
 SimulationStats SimulationEngine::statistics() const {
     SimulationStats s;
     s.respawns = respawnCount_;
+    s.nonFiniteResets = nonFiniteCount_;
     for (const auto& p : particles_) {
         const double speed = p.velocity().norm();
         s.meanSpeed += speed;
@@ -175,7 +214,7 @@ void SimulationEngine::writeTrailsCsv(std::ostream& os) const {
     for (const auto& p : particles_) {
         p.trail().forEach([&](std::size_t i, const TrailPoint& tp) {
             os << p.id() << ',' << p.generation() << ',' << i << ','
-               << tp.time << ','
+               << TimeValue{tp.time} << ','
                << tp.position.x << ',' << tp.position.y << ',' << tp.position.z << ','
                << tp.density << '\n';
         });
@@ -197,7 +236,7 @@ void SimulationEngine::appendSnapshot(std::ostream& os) const {
     for (const auto& p : particles_) {
         const Vec3& x = p.position();
         const Vec3& v = p.velocity();
-        os << stepCount_ << ',' << time_ << ',' << p.id() << ',' << p.generation() << ','
+        os << stepCount_ << ',' << TimeValue{time_} << ',' << p.id() << ',' << p.generation() << ','
            << x.x << ',' << x.y << ',' << x.z << ','
            << v.x << ',' << v.y << ',' << v.z << ',' << v.norm() << ','
            << p.density() << ',' << p.age() << ',' << p.fade() << '\n';
