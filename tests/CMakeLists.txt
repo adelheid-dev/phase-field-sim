@@ -1,0 +1,10 @@
+function(pfs_add_test name)
+    add_executable(${name} ${name}.cpp)
+    target_link_libraries(${name} PRIVATE pfs pfs_warnings pfs_runtime)
+    add_test(NAME ${name} COMMAND ${name})
+endfunction()
+
+pfs_add_test(test_vec3)
+pfs_add_test(test_trail_buffer)
+pfs_add_test(test_integrator)
+pfs_add_test(test_phase_field)

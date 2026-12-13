@@ -1,0 +1,33 @@
+{
+  // Terminal integrado: bash do MSYS2 no ambiente UCRT64, abrindo na pasta atual.
+  
+  "terminal.integrated.profiles.windows": {
+    "MSYS2 UCRT64": {
+      "path": "C:\\msys64\\usr\\bin\\bash.exe",
+      "args": ["--login", "-i"],
+      "env": { "MSYSTEM": "UCRT64", "CHERE_INVOKING": "1" }
+    }
+  },
+  "terminal.integrated.defaultProfile.windows": "MSYS2 UCRT64",
+
+ 
+  "cmake.cmakePath": "C:\\msys64\\ucrt64\\bin\\cmake.exe",
+  "cmake.useCMakePresets": "always",
+  // Sem reconfiguracao automatica: evita a extensao e as tasks/run.sh
+  // regenerando o mesmo diretorio de build ao mesmo tempo.
+  "cmake.configureOnOpen": false,
+  "cmake.configureOnEdit": false,
+  "cmake.environment": {
+    "PATH": "C:\\msys64\\ucrt64\\bin;C:\\msys64\\usr\\bin;${env:PATH}"
+  },
+
+ 
+  // IntelliSense (C/C++): mesmo compilador e mesmo compile_commands.json do build.
+ 
+  "C_Cpp.default.compilerPath": "C:\\msys64\\ucrt64\\bin\\g++.exe",
+  "C_Cpp.default.cppStandard": "c++20",
+  "C_Cpp.default.compileCommands": "${workspaceFolder}/build_mingw/compile_commands.json",
+
+  "files.associations": { "*.hpp": "cpp" },
+  "files.eol": "\n"
+}

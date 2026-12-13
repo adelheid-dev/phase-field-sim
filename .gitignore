@@ -1,0 +1,11 @@
+# Diretorios de build (presets: build_mingw, build_mingw_debug, build_ninja; legado: build/)
+/build/
+/build_*/
+# Dados gerados pela simulacao e graficos
+*.csv
+*.png
+!docs/*.png
+# Python / ferramentas
+__pycache__/
+.cache/
+compile_commands.json

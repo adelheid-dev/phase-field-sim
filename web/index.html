@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>phase-field-sim · visualizador 3D</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #05060a;
+    --panel: rgba(12, 15, 24, 0.82);
+    --line: rgba(120, 140, 190, 0.16);
+    --text: #c9d2e6;
+    --muted: #7d879e;
+    --accent: #3ee6ff;
+    --accent2: #ff4fd8;
+    --mono: ui-monospace, "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+  #stage { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  .panel { position: fixed; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 10px; backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+
+  /* --- barra superior: titulo + estatisticas --------------------------------- */
+  #top { top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 18px;
+    padding: 8px 14px; flex-wrap: wrap; }
+  #top h1 { font-size: 13px; font-weight: 600; margin: 0; letter-spacing: .04em; white-space: nowrap; }
+  #top h1 span { color: var(--accent); }
+  .stat { font-family: var(--mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .stat b { color: var(--text); font-weight: 500; }
+  #status { margin-left: auto; font-family: var(--mono); font-size: 12px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
+  #status.err { color: #ff7a7a; }
+  #status.ok { color: #7dffb2; }
+
+  /* --- painel lateral -------------------------------------------------------- */
+  #side { top: 64px; left: 12px; width: 300px; max-height: calc(100% - 160px); overflow-y: auto;
+    padding: 4px 14px 12px; }
+  #side::-webkit-scrollbar { width: 6px; }
+  #side::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+  section { border-bottom: 1px solid var(--line); padding: 10px 0; }
+  section:last-child { border-bottom: 0; }
+  h2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted);
+    margin: 0 0 8px; font-weight: 600; }
+  .row { display: flex; align-items: center; gap: 8px; margin: 6px 0; }
+  .row label { flex: 0 0 92px; color: var(--muted); font-size: 12px; }
+  .row output { flex: 0 0 52px; text-align: right; font-family: var(--mono); font-size: 11.5px; }
+  input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+  select, input[type=number] { flex: 1; min-width: 0; background: #0c1019; color: var(--text);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
+  input[type=number] { width: 64px; flex: 0 0 64px; }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+  .checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; }
+  .checks input { accent-color: var(--accent); }
+  button { background: #111827; color: var(--text); border: 1px solid var(--line); border-radius: 7px;
+    padding: 6px 10px; font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: linear-gradient(135deg, #0f3f52, #3a1748); border-color: rgba(62,230,255,.35); }
+  .btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btns button { flex: 1; }
+  .note { color: var(--muted); font-size: 11px; margin: 4px 0 0; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0;
+    font-family: var(--mono); font-size: 11.5px; }
+  dt { color: var(--muted); } dd { margin: 0; text-align: right; }
+
+  /* --- linha do tempo inferior ----------------------------------------------- */
+  #timeline { left: 324px; right: 12px; bottom: 12px; padding: 10px 14px; display: flex;
+    align-items: center; gap: 12px; }
+  #playBtn { width: 42px; height: 34px; font-size: 15px; padding: 0; }
+  #timeSlider { flex: 1; }
+  #timeLabel { font-family: var(--mono); font-size: 12px; white-space: nowrap; min-width: 22ch; text-align: right; }
+
+  /* --- legenda de cores ------------------------------------------------------- */
+  #legend { right: 12px; top: 64px; padding: 10px 12px; width: 210px; }
+  #legendBar { height: 10px; border-radius: 3px; margin: 6px 0 4px; }
+  #legendTicks { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  #legendTitle { font-size: 12px; }
+
+  #overlay { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  #overlay div { background: var(--panel); border: 1px solid var(--line); padding: 18px 22px;
+    border-radius: 10px; max-width: 520px; pointer-events: auto; line-height: 1.6; }
+  #overlay code { font-family: var(--mono); color: var(--accent); }
+  .hidden { display: none !important; }
+  kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+
+  @media (max-width: 760px) {
+    #side { width: auto; right: 12px; max-height: 42%; }
+    #timeline { left: 12px; }
+    #legend { display: none; }
+  }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+
+<header id="top" class="panel">
+  <h1>phase-field-sim <span>· 3D</span></h1>
+  <div class="stat">partículas <b id="sParticles">–</b></div>
+  <div class="stat">passos <b id="sSteps">–</b></div>
+  <div class="stat">pontos <b id="sRows">–</b></div>
+  <div class="stat">t <b id="sTime">–</b></div>
+  <div id="status">carregando…</div>
+</header>
+
+<aside id="side" class="panel">
+  <section>
+    <h2>Dados</h2>
+    <div class="btns">
+      <button id="reloadBtn" class="primary" title="Recarregar trails.csv (R)">⟳ Recarregar</button>
+      <button id="fileBtn" title="Abrir um CSV do disco">Abrir…</button>
+    </div>
+    <input id="fileInput" type="file" accept=".csv,text/csv" class="hidden">
+    <div class="checks" style="margin-top:8px;grid-template-columns:1fr">
+      <label title="Recarrega sozinho quando o arquivo muda (nova execução do simulador)">
+        <input id="autoReload" type="checkbox" checked> auto-recarregar</label>
+    </div>
+    <p class="note" id="srcLabel"></p>
+  </section>
+
+  <section>
+    <h2>Animação</h2>
+    <div class="row"><label for="speed">velocidade</label>
+      <input id="speed" type="range" min="1" max="240" value="40"><output id="speedOut"></output></div>
+    <div class="row"><label for="trailLen">trilha</label>
+      <input id="trailLen" type="range" min="2" max="240" value="240"><output id="trailOut"></output></div>
+    <div class="checks">
+      <label><input id="loop" type="checkbox" checked> loop</label>
+      <label><input id="showAll" type="checkbox"> tudo</label>
+    </div>
+  </section>
+
+  <section>
+    <h2>Cores</h2>
+    <div class="row"><label for="colorMode">colorir por</label>
+      <select id="colorMode">
+        <option value="speed">velocidade |v|</option>
+        <option value="density">densidade |Ψ|²</option>
+        <option value="phase">fase (aprox.)</option>
+        <option value="id">ID da partícula</option>
+        <option value="time">tempo t</option>
+      </select></div>
+    <div class="row" id="cmapRow"><label for="cmap">mapa</label>
+      <select id="cmap">
+        <option value="cyanMagenta">ciano → magenta</option>
+        <option value="plasma">plasma</option>
+        <option value="viridis">viridis</option>
+        <option value="ice">gelo</option>
+        <option value="fire">fogo</option>
+      </select></div>
+    <div id="phaseParams" class="hidden">
+      <div class="row"><label for="phaseM">m (enrol.)</label><input id="phaseM" type="number" value="2" step="1"></div>
+      <div class="row"><label for="phaseKz">k<sub>z</sub></label><input id="phaseKz" type="number" value="0.35" step="0.05"></div>
+      <p class="note">φ ≈ m·θ + k<sub>z</sub>·z (padrões do C++). O CSV não exporta a fase; a onda ε é omitida.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Cena</h2>
+    <div class="checks">
+      <label><input id="tGrid" type="checkbox" checked> grade</label>
+      <label><input id="tAxes" type="checkbox" checked> eixos</label>
+      <label><input id="tHeads" type="checkbox" checked> partículas</label>
+      <label><input id="tBox" type="checkbox"> caixa</label>
+      <label><input id="tBloom" type="checkbox" checked> brilho</label>
+      <label><input id="tRotate" type="checkbox"> girar</label>
+    </div>
+    <div class="row"><label for="bloom">brilho</label>
+      <input id="bloom" type="range" min="0" max="2.5" step="0.05" value="0.55"><output id="bloomOut"></output></div>
+    <div class="row"><label for="opacity">opacidade</label>
+      <input id="opacity" type="range" min="0.05" max="1" step="0.01" value="0.3"><output id="opacityOut"></output></div>
+    <div class="row"><label for="pointSize">tam. ponto</label>
+      <input id="pointSize" type="range" min="1" max="14" step="0.5" value="5"><output id="pointOut"></output></div>
+    <div class="btns" style="margin-top:8px">
+      <button id="camBtn" title="Enquadrar (F)">Enquadrar</button>
+      <button id="shotBtn" title="Salvar PNG (S)">PNG</button>
+    </div>
+    <p class="note">Eixos: <span style="color:#ff5a5a">x</span> · <span style="color:#5aff8c">y</span> · <span style="color:#5a9bff">z</span> (z para cima)</p>
+  </section>
+
+  <section>
+    <h2>Estatísticas do CSV</h2>
+    <dl id="statsList"></dl>
+  </section>
+
+  <section>
+    <p class="note"><kbd>espaço</kbd> play/pause · <kbd>←</kbd><kbd>→</kbd> passo · <kbd>R</kbd> recarregar · <kbd>F</kbd> enquadrar · <kbd>S</kbd> PNG<br>
+      Arraste: girar · botão direito: mover · roda: zoom</p>
+  </section>
+</aside>
+
+<div id="legend" class="panel">
+  <div id="legendTitle">velocidade |v|</div>
+  <div id="legendBar"></div>
+  <div id="legendTicks"><span id="legendMin">0</span><span id="legendMax">1</span></div>
+</div>
+
+<footer id="timeline" class="panel">
+  <button id="playBtn" class="primary" title="Play / Pause (espaço)">⏸</button>
+  <button id="stepBack" title="Passo anterior (←)">⟨</button>
+  <button id="stepFwd" title="Próximo passo (→)">⟩</button>
+  <input id="timeSlider" type="range" min="0" max="1" step="0.01" value="0">
+  <div id="timeLabel">passo – / –</div>
+</footer>
+
+<div id="overlay" class="hidden"><div id="overlayMsg"></div></div>
+
+<script>
+  // Se o modulo principal nao iniciar (CDN do Three.js inacessivel, MIME errado do .js
+  // ou navegador antigo), mostra o motivo em vez de uma tela preta.
+  window.addEventListener('load', () => setTimeout(() => {
+    if (window.__pfsBooted) return;
+    document.getElementById('overlayMsg').innerHTML =
+      'O visualizador não iniciou.<br>Causas comuns:<br>' +
+      '• sem acesso a <code>cdn.jsdelivr.net</code> (Three.js é carregado da internet);<br>' +
+      '• servidor entregando <code>.js</code> com MIME errado — use <code>./run.sh</code> ' +
+      'ou <code>python scripts/serve.py</code> em vez de <code>python -m http.server</code>;<br>' +
+      '• página aberta via <code>file://</code>.<br>Veja o console do navegador (F12) para detalhes.';
+    document.getElementById('overlay').classList.remove('hidden');
+    document.getElementById('status').textContent = 'falha ao iniciar';
+    document.getElementById('status').className = 'err';
+  }, 4000));
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { parseTrailsCsv, indexAtTime, TRAILS_COLUMNS } from './trails-csv.js';
+
+window.__pfsBooted = true;   // imports resolvidos: ver o aviso de falha acima
+const $ = (id) => document.getElementById(id);
+
+// ---------------------------------------------------------------------------
+// Origem do CSV: ?csv=<caminho relativo a raiz do projeto>  (padrao: trails.csv)
+// ---------------------------------------------------------------------------
+const params = new URLSearchParams(location.search);
+const csvParam = params.get('csv') || 'trails.csv';
+const CSV_URL = /^(https?:)?\//.test(csvParam) ? csvParam : `../${csvParam}`;
+
+// ---------------------------------------------------------------------------
+// Mapas de cor
+// ---------------------------------------------------------------------------
+const COLORMAPS = {
+  cyanMagenta: ['#00ffff', '#3fbfff', '#7f7fff', '#bf3fff', '#ff00ff'],
+  plasma: ['#0d0887', '#6a00a8', '#b12a90', '#e16462', '#fca636', '#f0f921'],
+  viridis: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'],
+  ice: ['#0b1a3a', '#1f4f9a', '#3aa0e0', '#9be7ff', '#ffffff'],
+  fire: ['#200008', '#7a0c0c', '#d2401a', '#ff9a2e', '#fff3b0'],
+};
+const cmapCache = {};
+function cmapStops(name) {
+  if (!cmapCache[name]) cmapCache[name] = COLORMAPS[name].map((h) => new THREE.Color(h));
+  return cmapCache[name];
+}
+function sampleCmap(stops, u, out) {
+  u = Math.min(1, Math.max(0, u)) * (stops.length - 1);
+  const i = Math.min(stops.length - 2, Math.floor(u));
+  return out.copy(stops[i]).lerp(stops[i + 1], u - i);
+}
+function cmapCss(name) {
+  const s = COLORMAPS[name];
+  return `linear-gradient(90deg, ${s.map((c, i) => `${c} ${(100 * i) / (s.length - 1)}%`).join(', ')})`;
+}
+const HUE_CSS = 'linear-gradient(90deg,#ff0000,#ffff00,#00ff00,#00ffff,#0000ff,#ff00ff,#ff0000)';
+
+// ---------------------------------------------------------------------------
+// Renderizador, cena, camera (z para cima, como na simulacao)
+// ---------------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+$('stage').appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05060a);
+
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.01, 500);
+camera.up.set(0, 0, 1);
+camera.position.set(5, -7, 4);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.autoRotateSpeed = 0.8;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.55, 0.45, 0.2);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+
+const helpers = new THREE.Group();
+scene.add(helpers);
+
+// ---------------------------------------------------------------------------
+// Materiais
+// ---------------------------------------------------------------------------
+const lineMaterial = new THREE.ShaderMaterial({
+  uniforms: {
+    uTime: { value: 0 }, uWindow: { value: 1 }, uOpacity: { value: 0.3 },
+  },
+  vertexShader: /* glsl */`
+    attribute vec3 aColor;
+    attribute float aTime;
+    varying vec3 vColor;
+    varying float vTime;
+    void main() {
+      vColor = aColor;
+      vTime = aTime;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uTime, uWindow, uOpacity;
+    varying vec3 vColor;
+    varying float vTime;
+    void main() {
+      float age = uTime - vTime;
+      if (age < -1e-6 || age > uWindow) discard;
+      float k = 1.0 - clamp(age / uWindow, 0.0, 1.0);   // 1 na cabeca, 0 na cauda
+      gl_FragColor = vec4(vColor, uOpacity * (0.06 + 0.94 * k * k));
+    }`,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
+
+const headMaterial = new THREE.ShaderMaterial({
+  uniforms: { uSize: { value: 5 }, uScale: { value: window.innerHeight * 0.5 } },
+  vertexShader: /* glsl */`
+    uniform float uSize, uScale;
+    attribute vec3 aColor;
+    attribute float aAlpha;
+    varying vec3 vColor;
+    varying float vAlpha;
+    void main() {
+      vColor = aColor;
+      vAlpha = aAlpha;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_PointSize = aAlpha > 0.0 ? uSize * uScale * 0.02 / -mv.z : 0.0;
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: /* glsl */`
+    varying vec3 vColor;
+    varying float vAlpha;
+    void main() {
+      vec2 p = gl_PointCoord - 0.5;
+      float r = length(p);
+      if (r > 0.5) discard;
+      float core = smoothstep(0.5, 0.0, r);
+      gl_FragColor = vec4(mix(vColor, vec3(1.0), core * 0.6), vAlpha * core);
+    }`,
+  transparent: true,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,
+});
+
+// ---------------------------------------------------------------------------
+// Estado
+// ---------------------------------------------------------------------------
+const state = {
+  data: null,          // { trails, stats }
+  lines: null,         // THREE.LineSegments
+  heads: null,         // THREE.Points
+  pointOffset: null,   // Int32Array: inicio de cada trilha no buffer de vertices
+  time: 0,             // tempo de simulacao exibido
+  playing: true,
+  lastModified: null,
+  sourceLabel: '',
+};
+
+// ---------------------------------------------------------------------------
+// Carregamento
+// ---------------------------------------------------------------------------
+function setStatus(text, cls = '') {
+  const el = $('status');
+  el.textContent = text;
+  el.className = cls;
+}
+
+function showOverlay(html) {
+  $('overlayMsg').innerHTML = html;
+  $('overlay').classList.remove('hidden');
+}
+function hideOverlay() { $('overlay').classList.add('hidden'); }
+
+async function loadFromServer({ silent = false } = {}) {
+  if (location.protocol === 'file:') {
+    showOverlay(`Esta página foi aberta via <code>file://</code>; o navegador bloqueia o <code>fetch</code> do CSV.<br>
+      Rode <code>./run.sh</code> na raiz do projeto (ou <code>python scripts/serve.py</code>) e abra
+      <code>http://localhost:8000/web/</code>.<br>Ou use <b>Abrir…</b> para escolher o <code>trails.csv</code>.`);
+    setStatus('aberto via file://', 'err');
+    return;
+  }
+  if (!silent) setStatus(`carregando ${csvParam}…`);  // textContent: sem risco de HTML
+  try {
+    const res = await fetch(`${CSV_URL}?_=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status} ao buscar ${CSV_URL}`);
+    state.lastModified = res.headers.get('Last-Modified');
+    const text = await res.text();
+    applyText(text, csvParam);
+  } catch (err) {
+    console.error(err);
+    setStatus(err.message, 'err');
+    if (!state.data) {
+      showOverlay(`Não foi possível carregar <code>${escapeHtml(csvParam)}</code>.<br>${escapeHtml(err.message)}<br><br>
+        Gere o arquivo com <code>./run.sh</code> (ou <code>build_mingw/bin/phase_field_sim.exe</code>)
+        e clique em <b>Recarregar CSV</b>.`);
+    }
+  }
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function applyText(text, label) {
+  const t0 = performance.now();
+  let parsed;
+  try {
+    parsed = parseTrailsCsv(text);
+  } catch (err) {
+    setStatus(`CSV inválido: ${err.message}`, 'err');
+    showOverlay(`CSV inválido: ${escapeHtml(err.message)}<br>Colunas esperadas: <code>${TRAILS_COLUMNS.join(',')}</code>`);
+    return;
+  }
+  const firstLoad = !state.data;
+  const prevFrac = state.data ? timeFraction() : null;
+  state.data = parsed;
+  state.sourceLabel = label;
+  buildScene(firstLoad);
+  hideOverlay();
+
+  // Mantem a posicao relativa na linha do tempo ao recarregar.
+  const { tMin, tMax } = parsed.stats;
+  state.time = prevFrac === null ? tMin : tMin + prevFrac * (tMax - tMin);
+  setStatus(`${label} · ${(performance.now() - t0).toFixed(0)} ms · ${new Date().toLocaleTimeString()}`, 'ok');
+  $('srcLabel').textContent = `fonte: ${label}`;
+}
+
+function timeFraction() {
+  const { tMin, tMax } = state.data.stats;
+  return tMax > tMin ? (state.time - tMin) / (tMax - tMin) : 1;
+}
+
+// Observa mudancas no arquivo (HEAD + Last-Modified) para auto-recarregar.
+setInterval(async () => {
+  if (!$('autoReload').checked || location.protocol === 'file:' || !state.data || state.sourceLabel !== csvParam) return;
+  try {
+    const res = await fetch(CSV_URL, { method: 'HEAD', cache: 'no-store' });
+    const lm = res.headers.get('Last-Modified');
+    if (res.ok && lm && state.lastModified && lm !== state.lastModified) {
+      await loadFromServer({ silent: true });
+    }
+  } catch { /* servidor parado: ignora */ }
+}, 2000);
+
+// ---------------------------------------------------------------------------
+// Construcao da geometria
+// ---------------------------------------------------------------------------
+function disposeObject(obj) {
+  if (!obj) return;
+  obj.geometry?.dispose();
+  obj.parent?.remove(obj);
+}
+
+function buildScene(fitCamera) {
+  const { trails, stats } = state.data;
+
+  // Vertices: todos os pontos; indices: pares (k, k+1) dentro de cada trilha.
+  let nPoints = 0, nSegs = 0;
+  for (const tr of trails) { nPoints += tr.t.length; nSegs += Math.max(0, tr.t.length - 1); }
+  const pos = new Float32Array(3 * nPoints);
+  const time = new Float32Array(nPoints);
+  const color = new Float32Array(3 * nPoints);
+  const index = new Uint32Array(2 * nSegs);
+  const offset = new Int32Array(trails.length);
+
+  let v = 0, s = 0;
+  trails.forEach((tr, ti) => {
+    offset[ti] = v;
+    const n = tr.t.length;
+    pos.set(tr.pos, 3 * v);
+    for (let k = 0; k < n; k++) {
+      time[v + k] = tr.t[k];
+      if (k < n - 1) { index[s++] = v + k; index[s++] = v + k + 1; }
+    }
+    v += n;
+  });
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aTime', new THREE.BufferAttribute(time, 1));
+  geo.setAttribute('aColor', new THREE.BufferAttribute(color, 3));
+  geo.setIndex(new THREE.BufferAttribute(index, 1));
+  geo.computeBoundingSphere();
+
+  disposeObject(state.lines);
+  state.lines = new THREE.LineSegments(geo, lineMaterial);
+  state.lines.frustumCulled = false;
+  scene.add(state.lines);
+  state.pointOffset = offset;
+
+  // Cabecas (posicao atual de cada particula).
+  const hGeo = new THREE.BufferGeometry();
+  hGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(3 * trails.length), 3));
+  hGeo.setAttribute('aColor', new THREE.BufferAttribute(new Float32Array(3 * trails.length), 3));
+  hGeo.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(trails.length), 1));
+  disposeObject(state.heads);
+  state.heads = new THREE.Points(hGeo, headMaterial);
+  state.heads.frustumCulled = false;
+  state.heads.visible = $('tHeads').checked;
+  scene.add(state.heads);
+
+  buildHelpers(stats);
+  recolor();
+  updateStatsUI(stats);
+
+  // Slider da trilha em passos.
+  const tl = $('trailLen');
+  tl.max = String(Math.max(2, stats.steps));
+  if (fitCamera || Number(tl.value) > stats.steps) tl.value = tl.max;
+  $('timeSlider').max = String(Math.max(0, stats.steps - 1));
+  syncOutputs();
+  if (fitCamera) frameCamera();
+}
+
+function buildHelpers(stats) {
+  helpers.clear();
+  const [x0, y0, z0] = stats.bbox.min;
+  const [x1, y1, z1] = stats.bbox.max;
+  const ext = Math.max(x1 - x0, y1 - y0, z1 - z0, 1e-3);
+  const size = Math.ceil(ext * 1.5);
+
+  const grid = new THREE.GridHelper(size, Math.max(4, size * 2), 0x2a3a5c, 0x141c2c);
+  grid.rotation.x = Math.PI / 2;                    // plano XY
+  grid.position.set((x0 + x1) / 2, (y0 + y1) / 2, z0);
+  grid.material.transparent = true;
+  grid.material.opacity = 0.55;
+  grid.name = 'grid';
+  grid.visible = $('tGrid').checked;
+  helpers.add(grid);
+
+  const axes = new THREE.AxesHelper(ext * 0.45);
+  axes.name = 'axes';
+  axes.visible = $('tAxes').checked;
+  helpers.add(axes);
+
+  const box = new THREE.Box3Helper(new THREE.Box3(new THREE.Vector3(x0, y0, z0), new THREE.Vector3(x1, y1, z1)), 0x3a4a6a);
+  box.name = 'box';
+  box.visible = $('tBox').checked;
+  helpers.add(box);
+}
+
+function frameCamera() {
+  if (!state.data) return;
+  const { min, max } = state.data.stats.bbox;
+  const c = new THREE.Vector3((min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2);
+  const r = 0.5 * Math.hypot(max[0] - min[0], max[1] - min[1], max[2] - min[2]);
+  const dist = r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.05;
+  const dir = new THREE.Vector3(0.62, -0.95, 0.55).normalize();
+  camera.position.copy(c).addScaledVector(dir, dist);
+  camera.near = Math.max(0.001, dist / 200);
+  camera.far = dist * 20;
+  camera.updateProjectionMatrix();
+  controls.target.copy(c);
+  controls.update();
+}
+
+// ---------------------------------------------------------------------------
+// Coloracao
+// ---------------------------------------------------------------------------
+const tmpColor = new THREE.Color();
+
+function scalarFor(mode, tr, k) {
+  switch (mode) {
+    case 'speed': return tr.speed[k];
+    case 'density': return tr.density[k];
+    case 'time': return tr.t[k];
+    default: return 0;
+  }
+}
+
+function rangeFor(mode, stats) {
+  switch (mode) {
+    case 'speed': return [stats.speed.min, stats.speed.max];
+    case 'density': return [stats.density.min, stats.density.max];
+    case 'time': return [stats.tMin, stats.tMax];
+    case 'phase': return [0, 2 * Math.PI];
+    case 'id': return [0, Math.max(1, stats.particles - 1)];
+    default: return [0, 1];
+  }
+}
+
+function recolor() {
+  if (!state.data) return;
+  const { trails, stats } = state.data;
+  const mode = $('colorMode').value;
+  const stops = cmapStops($('cmap').value);
+  const [lo, hi] = rangeFor(mode, stats);
+  const span = hi > lo ? hi - lo : 1;
+  const m = Number($('phaseM').value) || 0;
+  const kz = Number($('phaseKz').value) || 0;
+  const col = state.lines.geometry.getAttribute('aColor');
+  const arr = col.array;
+
+  trails.forEach((tr, ti) => {
+    const base = state.pointOffset[ti];
+    const n = tr.t.length;
+    if (mode === 'id') {
+      tmpColor.setHSL((tr.id * 0.61803398875) % 1, 0.85, 0.58);
+    }
+    for (let k = 0; k < n; k++) {
+      if (mode === 'phase') {
+        const x = tr.pos[3 * k], y = tr.pos[3 * k + 1], z = tr.pos[3 * k + 2];
+        let phi = (m * Math.atan2(y, x) + kz * z) % (2 * Math.PI);
+        if (phi < 0) phi += 2 * Math.PI;
+        tmpColor.setHSL(phi / (2 * Math.PI), 0.9, 0.58);
+      } else if (mode !== 'id') {
+        sampleCmap(stops, (scalarFor(mode, tr, k) - lo) / span, tmpColor);
+      }
+      const o = 3 * (base + k);
+      arr[o] = tmpColor.r; arr[o + 1] = tmpColor.g; arr[o + 2] = tmpColor.b;
+    }
+  });
+  col.needsUpdate = true;
+
+  // Legenda
+  const cyclic = mode === 'phase' || mode === 'id';
+  $('cmapRow').classList.toggle('hidden', cyclic);
+  $('phaseParams').classList.toggle('hidden', mode !== 'phase');
+  $('legendBar').style.background = cyclic ? HUE_CSS : cmapCss($('cmap').value);
+  $('legendTitle').textContent = $('colorMode').selectedOptions[0].textContent;
+  const fmt = (x) => (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(3));
+  $('legendMin').textContent = mode === 'phase' ? '0' : mode === 'id' ? 'ID' : fmt(lo);
+  $('legendMax').textContent = mode === 'phase' ? '2π' : mode === 'id' ? '' : fmt(hi);
+}
+
+// ---------------------------------------------------------------------------
+// HUD
+// ---------------------------------------------------------------------------
+function updateStatsUI(st) {
+  $('sParticles').textContent = st.particles.toLocaleString('pt-BR');
+  $('sSteps').textContent = st.steps.toLocaleString('pt-BR');
+  $('sRows').textContent = st.rows.toLocaleString('pt-BR');
+  const f = (x, d = 3) => x.toFixed(d);
+  const rows = [
+    ['partículas', st.particles],
+    ['pontos (linhas)', st.rows.toLocaleString('pt-BR')],
+    ['passos gravados', st.steps],
+    ['pontos/trilha', `${st.pointsPerTrail.min}–${st.pointsPerTrail.max}`],
+    ['t', `${f(st.tMin)} → ${f(st.tMax)}`],
+    ['Δt (mediana)', f(st.dt, 4)],
+    ['geração', `${st.generation.min}–${st.generation.max}`],
+    ['x', `${f(st.bbox.min[0])} → ${f(st.bbox.max[0])}`],
+    ['y', `${f(st.bbox.min[1])} → ${f(st.bbox.max[1])}`],
+    ['z', `${f(st.bbox.min[2])} → ${f(st.bbox.max[2])}`],
+    ['|Ψ|²', `${f(st.density.min)} → ${f(st.density.max)}`],
+    ['|v| (dif. finitas)', `${f(st.speed.min)} → ${f(st.speed.max)}`],
+  ];
+  $('statsList').innerHTML = rows.map(([k, val]) => `<dt>${k}</dt><dd>${val}</dd>`).join('');
+}
+
+function syncOutputs() {
+  $('speedOut').textContent = `${$('speed').value} p/s`;
+  $('trailOut').textContent = $('showAll').checked ? 'tudo' : `${$('trailLen').value} p`;
+  $('bloomOut').textContent = Number($('bloom').value).toFixed(2);
+  $('opacityOut').textContent = Number($('opacity').value).toFixed(2);
+  $('pointOut').textContent = Number($('pointSize').value).toFixed(1);
+  bloomPass.strength = Number($('bloom').value);
+  bloomPass.enabled = $('tBloom').checked;
+  lineMaterial.uniforms.uOpacity.value = Number($('opacity').value);
+  headMaterial.uniforms.uSize.value = Number($('pointSize').value);
+  controls.autoRotate = $('tRotate').checked;
+}
+
+function setPlaying(p) {
+  state.playing = p;
+  $('playBtn').textContent = p ? '⏸' : '▶';
+}
+
+function stepBy(n) {
+  if (!state.data) return;
+  setPlaying(false);
+  const { tMin, tMax, dt } = state.data.stats;
+  state.time = Math.min(tMax, Math.max(tMin, state.time + n * dt));
+}
+
+['speed', 'trailLen', 'bloom', 'opacity', 'pointSize'].forEach((id) => $(id).addEventListener('input', syncOutputs));
+['tBloom', 'tRotate', 'showAll'].forEach((id) => $(id).addEventListener('change', syncOutputs));
+$('tGrid').addEventListener('change', (e) => { const o = helpers.getObjectByName('grid'); if (o) o.visible = e.target.checked; });
+$('tAxes').addEventListener('change', (e) => { const o = helpers.getObjectByName('axes'); if (o) o.visible = e.target.checked; });
+$('tBox').addEventListener('change', (e) => { const o = helpers.getObjectByName('box'); if (o) o.visible = e.target.checked; });
+$('tHeads').addEventListener('change', (e) => { if (state.heads) state.heads.visible = e.target.checked; });
+['colorMode', 'cmap', 'phaseM', 'phaseKz'].forEach((id) => $(id).addEventListener('input', recolor));
+
+$('playBtn').addEventListener('click', () => {
+  if (!state.data) return;
+  if (!state.playing && state.time >= state.data.stats.tMax - 1e-9) state.time = state.data.stats.tMin;
+  setPlaying(!state.playing);
+});
+$('stepBack').addEventListener('click', () => stepBy(-1));
+$('stepFwd').addEventListener('click', () => stepBy(1));
+$('timeSlider').addEventListener('input', (e) => {
+  if (!state.data) return;
+  setPlaying(false);
+  const { tMin, tMax, steps } = state.data.stats;
+  const f = steps > 1 ? Number(e.target.value) / (steps - 1) : 1;
+  state.time = tMin + f * (tMax - tMin);
+});
+$('reloadBtn').addEventListener('click', () => loadFromServer());
+$('fileBtn').addEventListener('click', () => $('fileInput').click());
+$('fileInput').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  applyText(await file.text(), file.name);
+  e.target.value = '';
+});
+$('camBtn').addEventListener('click', frameCamera);
+$('shotBtn').addEventListener('click', screenshot);
+
+function screenshot() {
+  composer.render();
+  const a = document.createElement('a');
+  a.download = `phase-field-sim-${Date.now()}.png`;
+  a.href = renderer.domElement.toDataURL('image/png');
+  a.click();
+}
+
+window.addEventListener('keydown', (e) => {
+  if (e.target instanceof HTMLInputElement && e.target.type !== 'range' && e.target.type !== 'checkbox') return;
+  if (e.target instanceof HTMLSelectElement) return;
+  switch (e.key) {
+    case ' ': e.preventDefault(); $('playBtn').click(); break;
+    case 'ArrowLeft': e.preventDefault(); stepBy(-1); break;
+    case 'ArrowRight': e.preventDefault(); stepBy(1); break;
+    case 'r': case 'R': loadFromServer(); break;
+    case 'f': case 'F': frameCamera(); break;
+    case 's': case 'S': screenshot(); break;
+    default: break;
+  }
+});
+
+window.addEventListener('resize', () => {
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+  headMaterial.uniforms.uScale.value = h * 0.5;
+});
+
+// ---------------------------------------------------------------------------
+// Atualizacao por quadro
+// ---------------------------------------------------------------------------
+function updateHeads() {
+  const { trails } = state.data;
+  const geo = state.heads.geometry;
+  const p = geo.getAttribute('position').array;
+  const c = geo.getAttribute('aColor').array;
+  const a = geo.getAttribute('aAlpha').array;
+  const lineColors = state.lines.geometry.getAttribute('aColor').array;
+  const T = state.time;
+
+  trails.forEach((tr, i) => {
+    const k = indexAtTime(tr.t, T + 1e-9);
+    if (k < 0) { a[i] = 0; return; }
+    let f = 0;
+    const n = tr.t.length;
+    if (k < n - 1) f = (T - tr.t[k]) / (tr.t[k + 1] - tr.t[k]);
+    const k1 = Math.min(n - 1, k + 1);
+    for (let d = 0; d < 3; d++) {
+      p[3 * i + d] = tr.pos[3 * k + d] + f * (tr.pos[3 * k1 + d] - tr.pos[3 * k + d]);
+      c[3 * i + d] = lineColors[3 * (state.pointOffset[i] + k) + d];
+    }
+    a[i] = 1;
+  });
+  geo.getAttribute('position').needsUpdate = true;
+  geo.getAttribute('aColor').needsUpdate = true;
+  geo.getAttribute('aAlpha').needsUpdate = true;
+}
+
+const clock = new THREE.Clock();
+function frame() {
+  requestAnimationFrame(frame);
+  const delta = Math.min(clock.getDelta(), 0.1);
+
+  if (state.data) {
+    const { tMin, tMax, dt, steps } = state.data.stats;
+    if (state.playing) {
+      state.time += delta * Number($('speed').value) * dt;
+      if (state.time > tMax) {
+        if ($('loop').checked) state.time = tMin;
+        else { state.time = tMax; setPlaying(false); }
+      }
+    }
+    const showAll = $('showAll').checked;
+    lineMaterial.uniforms.uTime.value = showAll ? tMax : state.time;
+    lineMaterial.uniforms.uWindow.value = showAll
+      ? (tMax - tMin) + dt
+      : Math.max(1, Number($('trailLen').value)) * dt;
+    if (state.heads.visible) updateHeads();
+
+    const stepIdx = dt > 0 ? Math.round((state.time - tMin) / dt) : 0;
+    if (document.activeElement !== $('timeSlider')) $('timeSlider').value = String(stepIdx);
+    $('timeLabel').textContent = `passo ${stepIdx + 1} / ${steps}  ·  t = ${state.time.toFixed(3)}`;
+    $('sTime').textContent = state.time.toFixed(2);
+  }
+
+  controls.update();
+  if (bloomPass.enabled) composer.render(); else renderer.render(scene, camera);
+}
+
+syncOutputs();
+recolor();
+loadFromServer();
+frame();
+</script>
+</body>
+</html>

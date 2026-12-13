@@ -1,0 +1,77 @@
+{
+  // Todas as tasks rodam no bash do MSYS2 UCRT64 (login shell, na pasta do projeto)
+  // e delegam para os scripts do repositorio: a logica fica em um lugar so.
+  "version": "2.0.0",
+  "options": {
+    "cwd": "${workspaceFolder}",
+    "shell": {
+      "executable": "C:\\msys64\\usr\\bin\\bash.exe",
+      "args": ["--login", "-c"]
+    },
+    "env": { "MSYSTEM": "UCRT64", "CHERE_INVOKING": "1" }
+  },
+  "tasks": [
+    {
+      "label": "Run Simulation & Open 3D Web",
+      "detail": "Compila se preciso, roda o simulador, valida o trails.csv, serve e abre http://localhost:8000/web/",
+      "type": "shell",
+      "command": "./run.sh",
+      "group": "test",
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "Run Simulation & Open 3D Web (com argumentos)",
+      "detail": "Igual ao anterior, pedindo os argumentos do simulador",
+      "type": "shell",
+      "command": "./run.sh ${input:simArgs}",
+      "group": "test",
+      "presentation": { "reveal": "always", "panel": "dedicated", "clear": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "pfs: build",
+      "detail": "scripts/build.sh (configura so se preciso) - preset mingw-release",
+      "type": "shell",
+      "command": "scripts/build.sh",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "pfs: test",
+      "detail": "Compila e roda o ctest (falha se nenhum teste for encontrado)",
+      "type": "shell",
+      "command": "scripts/build.sh --test",
+      "group": "test",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "pfs: rebuild (fresh)",
+      "detail": "Reconfigura do zero (cmake --fresh) e roda os testes - cura builds corrompidos",
+      "type": "shell",
+      "command": "scripts/build.sh --fresh --test",
+      "problemMatcher": ["$gcc"]
+    },
+    {
+      "label": "pfs: serve (sem rodar a simulacao)",
+      "detail": "Abre o trails.csv existente no navegador",
+      "type": "shell",
+      "command": "python scripts/serve.py",
+      "problemMatcher": []
+    },
+    {
+      "label": "pfs: plot (matplotlib)",
+      "type": "shell",
+      "command": "python scripts/plot_trails.py trails.csv --save trails.png",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "simArgs",
+      "type": "promptString",
+      "description": "Argumentos para phase_field_sim (ex.: --particles 800 --steps 2500)",
+      "default": "--particles 600 --steps 2000"
+    }
+  ]
+}

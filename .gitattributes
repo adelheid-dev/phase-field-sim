@@ -1,0 +1,6 @@
+# run.sh precisa de LF: com CRLF o bash do MSYS2 falha com "$'\r': command not found".
+*.sh   text eol=lf
+*.js   text eol=lf
+*.html text eol=lf
+*.py   text eol=lf
+*.json text eol=lf
