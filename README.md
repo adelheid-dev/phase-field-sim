@@ -1,5 +1,6 @@
 # phase-field-sim
 
+[![CI](https://github.com/adelheid-dev/phase-field-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/adelheid-dev/phase-field-sim/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![C++20](https://img.shields.io/badge/C%2B%2B-20-00599C.svg)
 ![Platforms](https://img.shields.io/badge/platform-Windows%20(MSYS2%20UCRT64)%20%7C%20Linux-lightgrey.svg)
